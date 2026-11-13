@@ -12,3 +12,6 @@ CMakeUserPresets.json
 
 # Локальні секрети
 .env
+
+# models
+/models/*.gguf
