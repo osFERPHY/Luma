@@ -1,17 +1,16 @@
-# CMake та збірки
+# Білд-папки
 cmake-build-*/
 build/
-out/
 
-# Налаштування IDE
+# Моделі (вони занадто великі для GitHub)
+models/
+*.gguf
+*.bin
+*.onnx
+
+# Локальні сервери та бібліотеки (завантажувати окремо)
+tts_engine/
+deps/holos-tts-core/
+*.dll
+*.exe
 .idea/
-.vs/
-
-# Особисті налаштування
-CMakeUserPresets.json
-
-# Локальні секрети
-.env
-
-# models
-/models/*.gguf

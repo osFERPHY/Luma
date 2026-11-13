@@ -3,13 +3,48 @@
 #include "backends/imgui_impl_dx11.h"
 #include <d3d11.h>
 #include <tchar.h>
+#include <atomic>
 #include "ui/luma_ui.h"
+#include "core/app_state.h"
+
+// Для трею та Shell_NotifyIcon
+#include <shellapi.h>
+#pragma comment(lib, "shell32.lib")
+
+// Визначаємо глобальні змінні (з app_state.h)
+std::atomic<bool> g_isListening = false;
+std::atomic<bool> g_appShouldClose = false;
 
 static ID3D11Device*            g_pd3dDevice = nullptr;
 static ID3D11DeviceContext*     g_pd3dDeviceContext = nullptr;
 static IDXGISwapChain*          g_pSwapChain = nullptr;
 static ID3D11RenderTargetView*  g_mainRenderTargetView = nullptr;
 
+// Ідентифікатори для хоткеїв та трею
+#define WM_TRAYICON (WM_USER + 1)
+#define HOTKEY_START_LISTEN 1
+#define HOTKEY_STOP_LISTEN  2
+
+NOTIFYICONDATAW g_nid = {};
+
+// Функція для додавання іконки в трей
+void AddTrayIcon(HWND hwnd) {
+    g_nid.cbSize = sizeof(NOTIFYICONDATAW);
+    g_nid.hWnd = hwnd;
+    g_nid.uID = 1;
+    g_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    g_nid.uCallbackMessage = WM_TRAYICON;
+    g_nid.hIcon = LoadIcon(NULL, IDI_APPLICATION); // Стандартна іконка
+    wcscpy_s(g_nid.szTip, L"Luma AI Assistant");
+    Shell_NotifyIconW(NIM_ADD, &g_nid);
+}
+
+// Видалення іконки
+void RemoveTrayIcon() {
+    Shell_NotifyIconW(NIM_DELETE, &g_nid);
+}
+
+// Оголошення функцій
 bool CreateDeviceD3D(HWND hWnd);
 void CleanupDeviceD3D();
 void CreateRenderTarget();
@@ -22,12 +57,17 @@ int APIENTRY _tWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
     ::RegisterClassExW(&wc);
     HWND hwnd = ::CreateWindowW(wc.lpszClassName, L"Luma", WS_OVERLAPPEDWINDOW, 100, 100, 900, 650, nullptr, nullptr, wc.hInstance, nullptr);
 
-    if (!CreateDeviceD3D(hwnd))
-    {
+    if (!CreateDeviceD3D(hwnd)) {
         CleanupDeviceD3D();
         ::UnregisterClassW(wc.lpszClassName, wc.hInstance);
         return 1;
     }
+
+    // --- РЕЄСТРАЦІЯ ТРЕЮ ТА ХОТКЕЇВ ---
+    AddTrayIcon(hwnd);
+    RegisterHotKey(hwnd, HOTKEY_START_LISTEN, 0, VK_NUMPAD7); // Num 7
+    RegisterHotKey(hwnd, HOTKEY_STOP_LISTEN, 0, VK_NUMPAD8);  // Num 8
+    // ---------------------------------
 
     ::ShowWindow(hwnd, nCmdShow);
     ::UpdateWindow(hwnd);
@@ -43,7 +83,7 @@ int APIENTRY _tWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
     ApplyLumaStyle();
 
     bool done = false;
-    while (!done)
+    while (!done && !g_appShouldClose)
     {
         MSG msg;
         while (::PeekMessage(&msg, nullptr, 0U, 0U, PM_REMOVE))
@@ -53,7 +93,7 @@ int APIENTRY _tWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
             if (msg.message == WM_QUIT)
                 done = true;
         }
-        if (done) break;
+        if (done || g_appShouldClose) break;
 
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
@@ -69,6 +109,12 @@ int APIENTRY _tWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 
         g_pSwapChain->Present(1, 0);
     }
+
+    // --- ОЧИЩЕННЯ ---
+    UnregisterHotKey(hwnd, HOTKEY_START_LISTEN);
+    UnregisterHotKey(hwnd, HOTKEY_STOP_LISTEN);
+    RemoveTrayIcon();
+    // ---------------
 
     ImGui_ImplDX11_Shutdown();
     ImGui_ImplWin32_Shutdown();
@@ -141,18 +187,45 @@ LRESULT WINAPI WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 
     switch (msg)
     {
+    case WM_HOTKEY:
+        if (wParam == HOTKEY_START_LISTEN) g_isListening = true;
+        else if (wParam == HOTKEY_STOP_LISTEN) g_isListening = false;
+        return 0;
+
+    case WM_TRAYICON:
+        if (lParam == WM_LBUTTONUP) {
+            ShowWindow(hWnd, SW_SHOW);
+            SetForegroundWindow(hWnd);
+        }
+        else if (lParam == WM_RBUTTONUP) {
+            POINT pt; GetCursorPos(&pt);
+            HMENU hMenu = CreatePopupMenu();
+            AppendMenuW(hMenu, MF_STRING, 1, L"Show Luma");
+            AppendMenuW(hMenu, MF_STRING, 2, L"Exit");
+            SetForegroundWindow(hWnd);
+            int cmd = TrackPopupMenu(hMenu, TPM_RETURNCMD | TPM_NONOTIFY, pt.x, pt.y, 0, hWnd, NULL);
+            DestroyMenu(hMenu);
+            if (cmd == 1) { ShowWindow(hWnd, SW_SHOW); SetForegroundWindow(hWnd); }
+            else if (cmd == 2) { g_appShouldClose = true; }
+        }
+        return 0;
+
+    case WM_CLOSE:
+        ShowWindow(hWnd, SW_HIDE); // Ховаємо в трей
+        return 0;
+
     case WM_SIZE:
-        if (g_pd3dDevice != nullptr && wParam != SIZE_MINIMIZED)
-        {
+        if (g_pd3dDevice != nullptr && wParam != SIZE_MINIMIZED) {
             CleanupRenderTarget();
             g_pSwapChain->ResizeBuffers(0, (UINT)LOWORD(lParam), (UINT)HIWORD(lParam), DXGI_FORMAT_UNKNOWN, 0);
             CreateRenderTarget();
         }
         return 0;
+
     case WM_SYSCOMMAND:
-        if ((wParam & 0xfff0) == SC_KEYMENU)
-            return 0;
+        if ((wParam & 0xfff0) == SC_KEYMENU) return 0;
         break;
+
     case WM_DESTROY:
         ::PostQuitMessage(0);
         return 0;

@@ -22,6 +22,14 @@ set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 add_subdirectory(deps/llama.cpp)
 
 # ==========================================
+# Налаштування whisper.cpp
+# ==========================================
+set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+
+add_subdirectory(deps/whisper.cpp)
+
+# ==========================================
 # Налаштування ImGui
 # ==========================================
 set(IMGUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/imgui")
@@ -34,7 +42,11 @@ add_executable(Luma WIN32
         src/ui/luma_ui.cpp
         src/ai/local_model.cpp
         src/ai/tools.cpp
-
+        src/core/app_state.h
+        src/ai/groq_provider.cpp
+        src/ai/gemini_provider.cpp
+        src/voice/voice_input.cpp
+        src/voice/tts.cpp
 
         ${IMGUI_DIR}/imgui.cpp
         ${IMGUI_DIR}/imgui_draw.cpp
@@ -43,13 +55,13 @@ add_executable(Luma WIN32
 
         ${IMGUI_DIR}/backends/imgui_impl_win32.cpp
         ${IMGUI_DIR}/backends/imgui_impl_dx11.cpp
-
 )
 
 target_include_directories(Luma PRIVATE
         "${IMGUI_DIR}"
         "${IMGUI_DIR}/backends"
         "${CMAKE_CURRENT_SOURCE_DIR}/deps/llama.cpp/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/deps/whisper.cpp/include"
 )
 
 target_link_libraries(Luma PRIVATE
@@ -58,4 +70,9 @@ target_link_libraries(Luma PRIVATE
         dwmapi
         imm32
         llama
+        whisper
+        winmm
+        winhttp
+        ole32
+
 )
