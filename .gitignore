@@ -1,16 +1,24 @@
-# Білд-папки
+Set-Content -Path .gitignore -Value @"
+# Білд-папки та IDE
 cmake-build-*/
 build/
+.idea/
 
-# Моделі (вони занадто великі для GitHub)
+# Великі моделі (їх не можна пушити на GitHub)
 models/
 *.gguf
 *.bin
 *.onnx
 
-# Локальні сервери та бібліотеки (завантажувати окремо)
+# Локальні сервери та бібліотеки
 tts_engine/
-deps/holos-tts-core/
-*.dll
 *.exe
-.idea/
+*.dll
+
+# Сторонні залежності (якщо вони не сабмодулі, їх треба ігнорувати)
+deps/whisper.cpp/
+deps/llama.cpp/
+
+# Локальні конфіги
+.mcp.json
+"@
