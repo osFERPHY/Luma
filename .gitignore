@@ -1,0 +1,14 @@
+# CMake та збірки
+cmake-build-*/
+build/
+out/
+
+# Налаштування IDE
+.idea/
+.vs/
+
+# Особисті налаштування
+CMakeUserPresets.json
+
+# Локальні секрети
+.env
