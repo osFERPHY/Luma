@@ -1,4 +1,4 @@
-﻿// Лише інтерфейс (ImGui). Уся логіка живе в інших модулях:
+// Лише інтерфейс (ImGui). Уся логіка живе в інших модулях:
 //   ai/chat_controller  — чат, генерація, інструменти
 //   voice/voice_control — wake-слово, мікрофон, Whisper
 //   core/prefs          — збереження налаштувань
@@ -111,25 +111,41 @@ static void WrappedText(const std::string& text)
     ImGui::PopTextWrapPos();
 }
 
-// Текст, який можна виділяти мишею й копіювати.
+// InputTextMultiline has no built-in soft wrap. Insert visual line breaks at
+// UTF-8 character boundaries so the read-only widget stays selectable.
+// The separate Copy button copies the original text without visual breaks.
 static void SelectableWrappedText(const std::string& text, bool disabled)
 {
     if (text.empty()) return;
-
-    std::vector<char> buffer(text.begin(), text.end());
+    const float width = std::max(30.0f, ImGui::GetContentRegionAvail().x);
+    const float wrapWidth = std::max(12.0f, width - ImGui::GetStyle().ScrollbarSize - 8.0f);
+    std::string wrapped;
+    wrapped.reserve(text.size() + text.size() / 32 + 1);
+    float lineWidth = 0.0f;
+    size_t lines = 1;
+    for (size_t i = 0; i < text.size();) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        if (c == '\n') { wrapped += '\n'; ++lines; lineWidth = 0.0f; ++i; continue; }
+        if (c == '\r') { ++i; continue; }
+        size_t bytes = c < 0x80 ? 1 : ((c & 0xE0) == 0xC0 ? 2 : ((c & 0xF0) == 0xE0 ? 3 : ((c & 0xF8) == 0xF0 ? 4 : 1)));
+        bytes = std::min(bytes, text.size() - i);
+        const char* first = text.data() + i;
+        const float glyphWidth = ImGui::CalcTextSize(first, first + bytes, false).x;
+        if (lineWidth > 0.0f && lineWidth + glyphWidth > wrapWidth) {
+            wrapped += '\n'; ++lines; lineWidth = 0.0f;
+        }
+        wrapped.append(first, bytes);
+        lineWidth += glyphWidth;
+        i += bytes;
+    }
+    std::vector<char> buffer(wrapped.begin(), wrapped.end());
     buffer.push_back('\0');
-
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
     ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
     if (disabled) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
-
-    const float width = ImGui::GetContentRegionAvail().x;
-    const ImVec2 textSize = ImGui::CalcTextSize(text.c_str(), nullptr, false, width);
-
-    ImGui::InputTextMultiline("##selectable", buffer.data(), buffer.size(),
-                              ImVec2(width, textSize.y + 2.0f), ImGuiInputTextFlags_ReadOnly);
-
+    const float height = std::max(ImGui::GetTextLineHeight() + 4.0f, lines * ImGui::GetTextLineHeight() + 4.0f);
+    ImGui::InputTextMultiline("##selectable", buffer.data(), buffer.size(), ImVec2(width, height), ImGuiInputTextFlags_ReadOnly | ImGuiInputTextFlags_NoHorizontalScroll);
     if (disabled) ImGui::PopStyleColor();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(2);
@@ -319,8 +335,24 @@ static void DrawSettingsModal(float windowHeight)
     ImGui::TextUnformatted("Tools");
     ImGui::Separator();
     ImGui::TextDisabled("Off - never.  Ask - confirm every time.  Allow - run without asking.");
-
+    ImGui::TextWrapped("Apply one mode to every tool:");
     if (!st.enabled) ImGui::BeginDisabled();
+    if (ImGui::Button("Off all")) {
+        for (const ToolInfo& t : Tools::All()) st.modes[t.name] = ToolMode::Off;
+        changed = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Ask all")) {
+        for (const ToolInfo& t : Tools::All()) st.modes[t.name] = ToolMode::Ask;
+        changed = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Allow all")) {
+        for (const ToolInfo& t : Tools::All()) st.modes[t.name] = ToolMode::Allow;
+        changed = true;
+    }
+    ImGui::TextWrapped("Warning: Allow all also permits commands, file deletion and screen uploads without confirmation.");
+    ImGui::Spacing();
     for (const ToolInfo& t : Tools::All())
     {
         ImGui::PushID(t.name);
@@ -515,34 +547,28 @@ void DrawLuma()
             const Message& m = chat.history[i];
             if (m.role == "tool" || m.role == "notice")
             {
-                ImGui::PushTextWrapPos(0.0f);
-                ImGui::TextDisabled("> %s", m.content.c_str());
-                ImGui::PopTextWrapPos();
+                ImGui::TextDisabled(m.role == "tool" ? "Tool" : "Notice");
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Copy")) ImGui::SetClipboardText(m.content.c_str());
+                SelectableWrappedText(m.content, true);
                 ImGui::Spacing();
                 ImGui::PopID();
                 continue;
             }
 
             const bool isUser = (m.role == "user");
-            if (isUser)
-            {
-                ImGui::TextDisabled("You");
-            }
-            else
-            {
-                ImGui::TextColored(accent, "Luma");
+            if (isUser) ImGui::TextDisabled("You");
+            else ImGui::TextColored(accent, "Luma");
 
-                if (!m.content.empty())
-                {
-                    ImGui::SameLine();
-                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.2f, 0.2f, 0.2f, 0.5f));
-                    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.3f, 0.3f, 0.3f, 0.5f));
-                    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
-                    if (ImGui::SmallButton("Copy"))
-                        ImGui::SetClipboardText(m.content.c_str());
-                    ImGui::PopStyleColor(4);
-                }
+            if (!m.content.empty())
+            {
+                ImGui::SameLine();
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.2f, 0.2f, 0.2f, 0.5f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.3f, 0.3f, 0.3f, 0.5f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+                if (ImGui::SmallButton("Copy")) ImGui::SetClipboardText(m.content.c_str());
+                ImGui::PopStyleColor(4);
             }
 
             if (!isUser && m.content.empty() && generating)
@@ -563,11 +589,21 @@ void DrawLuma()
             ImGui::PopID();
         }
 
+        if (generating)
+        {
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextDisabled("%s", Chat::Activity());
+            ImGui::PopTextWrapPos();
+        }
+
         if (!chat.error.empty())
         {
+            ImGui::PushID("chat_error");
+            if (ImGui::SmallButton("Copy error")) ImGui::SetClipboardText(chat.error.c_str());
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.45f, 0.45f, 1.0f));
-            WrappedText(chat.error);
+            SelectableWrappedText(chat.error, false);
             ImGui::PopStyleColor();
+            ImGui::PopID();
         }
     }
 
@@ -592,7 +628,7 @@ void DrawLuma()
 
     ImGui::SameLine(0.0f, gap);
     ImGui::SetNextItemWidth(modelWidth);
-    const char* modelNames[] = { "Local (Qwen3)", "Gemini Cloud", "Groq (Llama 3)" };
+    const char* modelNames[] = { "Local (Qwen3)", "Gemini Cloud", "Groq (120B)", "Groq (20B)" };
     ImGui::Combo("##Model", &modelIndex, modelNames, IM_ARRAYSIZE(modelNames));
     ImGui::SameLine(0.0f, gap);
     if (busy) ImGui::EndDisabled();
@@ -612,9 +648,14 @@ void DrawLuma()
         if ((sendPressed || enter) && prompt[0] != '\0' && !pendingConfirm)
         {
             const std::string text = prompt;
-            prompt[0] = '\0';
             scrollToBottom = true;
             Chat::Submit(text, modelIndex);
+            // Keep the prompt when Submit rejects it (model loading, missing key, etc.).
+            {
+                Chat::State& submitted = Chat::GetState();
+                std::lock_guard<std::mutex> lock(submitted.mutex);
+                if (submitted.error.empty()) prompt[0] = '\0';
+            }
         }
     }
 

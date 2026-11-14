@@ -1,4 +1,4 @@
-﻿#include "llm/gemini_provider.h"
+#include "llm/gemini_provider.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -29,7 +29,13 @@ static std::string EscapeJson(const std::string& s)
         case '\n': out += "\\n";  break;
         case '\r': out += "\\r";  break;
         case '\t': out += "\\t";  break;
-        default:   out += c;      break;
+        default:
+            if (static_cast<unsigned char>(c) < 0x20) {
+                static const char hex[] = "0123456789abcdef";
+                unsigned char u = static_cast<unsigned char>(c);
+                out += "\\u00"; out += hex[u >> 4]; out += hex[u & 15];
+            } else out += c;
+            break;
         }
     }
     return out;
@@ -43,39 +49,180 @@ static void AppendUtf8(std::string& out, unsigned cp)
     else { out += (char)(0xF0 | (cp >> 18)); out += (char)(0x80 | ((cp >> 12) & 0x3F)); out += (char)(0x80 | ((cp >> 6) & 0x3F)); out += (char)(0x80 | (cp & 0x3F)); }
 }
 
-static std::string ExtractResponseText(const std::string& json)
-{
-    const std::string key = "\"text\": \"";
-    size_t pos = json.find(key);
-    if (pos == std::string::npos) return "";
-    pos += key.length();
-
-    std::string result;
-    bool escaped = false;
-    for (size_t i = pos; i < json.size(); ++i)
+    struct JV
     {
-        char c = json[i];
-        if (escaped)
+        enum Type { Null, Bool, Num, Str, Obj, Arr } type = Null;
+        std::string     s;
+        std::vector<std::string> keys;
+        std::vector<JV> items;
+
+        const JV* Get(const char* key) const
         {
-            if (c == 'n') result += '\n';
-            else if (c == 't') result += '\t';
-            else if (c == 'r') result += '\r';
-            else if (c == 'u') {
-                if (i + 4 < json.size()) {
-                    std::string hex = json.substr(i + 1, 4);
-                    i += 4;
-                    try {
-                        unsigned cp = std::stoul(hex, nullptr, 16);
-                        AppendUtf8(result, cp);
-                    } catch (...) {}
+            if (type != Obj) return nullptr;
+            for (size_t i = 0; i < keys.size(); ++i)
+                if (keys[i] == key) return &items[i];
+            return nullptr;
+        }
+    };
+
+    struct JsonParser
+    {
+        const std::string& src;
+        size_t i = 0;
+
+        explicit JsonParser(const std::string& s) : src(s) {}
+
+        void Ws() { while (i < src.size() && (src[i] == ' ' || src[i] == '\t' || src[i] == '\r' || src[i] == '\n')) ++i; }
+
+        bool Lit(const char* word)
+        {
+            const size_t n = std::char_traits<char>::length(word);
+            if (src.compare(i, n, word) != 0) return false;
+            i += n;
+            return true;
+        }
+
+        bool Hex4(unsigned& v)
+        {
+            if (i + 4 > src.size()) return false;
+            v = 0;
+            for (int k = 0; k < 4; ++k)
+            {
+                const char c = src[i + k];
+                v <<= 4;
+                if (c >= '0' && c <= '9') v |= (unsigned)(c - '0');
+                else if (c >= 'a' && c <= 'f') v |= (unsigned)(c - 'a' + 10);
+                else if (c >= 'A' && c <= 'F') v |= (unsigned)(c - 'A' + 10);
+                else return false;
+            }
+            i += 4;
+            return true;
+        }
+
+        bool String(std::string& out)
+        {
+            if (i >= src.size() || src[i] != '"') return false;
+            ++i;
+            while (i < src.size())
+            {
+                char c = src[i++];
+                if (c == '"') return true;
+                if (c != '\\') { out += c; continue; }
+                if (i >= src.size()) return false;
+                c = src[i++];
+                switch (c)
+                {
+                case '"': out += '"'; break;
+                case '\\': out += '\\'; break;
+                case '/': out += '/'; break;
+                case 'b': out += '\b'; break;
+                case 'f': out += '\f'; break;
+                case 'n': out += '\n'; break;
+                case 'r': out += '\r'; break;
+                case 't': out += '\t'; break;
+                case 'u':
+                {
+                    unsigned cp;
+                    if (!Hex4(cp)) return false;
+                    if (cp >= 0xD800 && cp < 0xDC00 && src.compare(i, 2, "\\u") == 0)
+                    {
+                        const size_t save = i;
+                        i += 2;
+                        unsigned lo;
+                        if (Hex4(lo) && lo >= 0xDC00 && lo < 0xE000)
+                            cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                        else
+                            i = save;
+                    }
+                    AppendUtf8(out, cp);
+                    break;
+                }
+                default: return false;
                 }
             }
-            else result += c;
-            escaped = false;
+            return false;
         }
-        else if (c == '\\') escaped = true;
-        else if (c == '"') break;
-        else result += c;
+
+        bool Value(JV& v, int depth)
+        {
+            if (depth > 12) return false;
+            Ws();
+            if (i >= src.size()) return false;
+            const char c = src[i];
+
+            if (c == '"') { v.type = JV::Str; return String(v.s); }
+
+            if (c == '{')
+            {
+                v.type = JV::Obj;
+                ++i; Ws();
+                if (i < src.size() && src[i] == '}') { ++i; return true; }
+                for (;;)
+                {
+                    Ws();
+                    std::string key;
+                    if (!String(key)) return false;
+                    Ws();
+                    if (i >= src.size() || src[i] != ':') return false;
+                    ++i;
+                    JV child;
+                    if (!Value(child, depth + 1)) return false;
+                    v.keys.push_back(std::move(key));
+                    v.items.push_back(std::move(child));
+                    Ws();
+                    if (i < src.size() && src[i] == ',') { ++i; continue; }
+                    if (i < src.size() && src[i] == '}') { ++i; return true; }
+                    return false;
+                }
+            }
+
+            if (c == '[')
+            {
+                v.type = JV::Arr;
+                ++i; Ws();
+                if (i < src.size() && src[i] == ']') { ++i; return true; }
+                for (;;)
+                {
+                    JV child;
+                    if (!Value(child, depth + 1)) return false;
+                    v.items.push_back(std::move(child));
+                    Ws();
+                    if (i < src.size() && src[i] == ',') { ++i; continue; }
+                    if (i < src.size() && src[i] == ']') { ++i; return true; }
+                    return false;
+                }
+            }
+
+            if (Lit("true"))  { v.type = JV::Bool; v.s = "true";  return true; }
+            if (Lit("false")) { v.type = JV::Bool; v.s = "false"; return true; }
+            if (Lit("null"))  { v.type = JV::Null; return true; }
+
+            const size_t start = i;
+            while (i < src.size() && std::string("+-0123456789.eE").find(src[i]) != std::string::npos) ++i;
+            if (i == start) return false;
+            v.type = JV::Num;
+            v.s = src.substr(start, i - start);
+            return true;
+        }
+    };
+
+
+static std::string ExtractResponseText(const std::string& json)
+{
+    JV root; JsonParser parser(json);
+    if (!parser.Value(root, 0)) return {};
+    parser.Ws(); if (parser.i != json.size()) return {};
+    const JV* candidates = root.Get("candidates");
+    if (!candidates || candidates->type != JV::Arr || candidates->items.empty()) return {};
+    const JV* content = candidates->items[0].Get("content");
+    const JV* parts = content ? content->Get("parts") : nullptr;
+    if (!parts || parts->type != JV::Arr) return {};
+    std::string result;
+    for (const JV& part : parts->items) {
+        const JV* thought = part.Get("thought");
+        if (thought && thought->type == JV::Bool && thought->s == "true") continue;
+        const JV* text = part.Get("text");
+        if (text && text->type == JV::Str) result += text->s;
     }
     return result;
 }
@@ -124,6 +271,7 @@ static bool SendRequestToModel(
     HINTERNET hSession = WinHttpOpen(L"Luma/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!hSession) { outStatusCode = 0; return false; }
+    WinHttpSetTimeouts(hSession, 5000, 5000, 10000, 12000);
 
     HINTERNET hConnect = WinHttpConnect(hSession, L"generativelanguage.googleapis.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
     if (!hConnect) { WinHttpCloseHandle(hSession); outStatusCode = 0; return false; }

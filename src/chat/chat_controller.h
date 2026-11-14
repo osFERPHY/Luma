@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "llm/local_model.h"   // struct Message
 #include "tools/tools.h"         // struct ToolCall
@@ -37,6 +37,7 @@ namespace Chat
     void NewChat();
 
     bool IsGenerating();
+    const char* Activity(); // UI status; call on the UI thread.
     bool HasPendingConfirm();
     bool ConsumeFocusRequest();  // true один раз після завершення відповіді
 

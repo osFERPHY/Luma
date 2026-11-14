@@ -23,9 +23,13 @@ endif()
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_MTMD ON CACHE BOOL "" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 
 add_subdirectory(deps/llama.cpp)
+if(NOT TARGET mtmd)
+    add_subdirectory(deps/llama.cpp/tools/mtmd)
+endif()
 
 # ==========================================
 # whisper.cpp
@@ -57,6 +61,7 @@ set(LUMA_CHAT
 )
 
 set(LUMA_LLM
+        src/llm/vision_model.cpp
         src/llm/local_model.cpp
         src/llm/gemini_provider.cpp
         src/llm/groq_provider.cpp
@@ -64,6 +69,7 @@ set(LUMA_LLM
 
 set(LUMA_TOOLS
         src/tools/tools.cpp
+        src/tools/media_session.cpp
 )
 
 set(LUMA_VOICE
@@ -96,6 +102,19 @@ add_executable(Luma WIN32
         ${LUMA_IMGUI}
 )
 
+# Вбудувати іконку у Windows .exe (вікно, панель завдань і трей).
+if(WIN32)
+    enable_language(RC)
+    set(LUMA_ICON "${CMAKE_CURRENT_SOURCE_DIR}/asses/sheva.ico")
+    if(NOT EXISTS "${LUMA_ICON}")
+        message(FATAL_ERROR "Icon not found: ${LUMA_ICON}. Place sheva.ico in Luma/asses/.")
+    endif()
+    set(LUMA_ICON_RC "${CMAKE_CURRENT_BINARY_DIR}/luma_icon.rc")
+    file(WRITE "${LUMA_ICON_RC}" "101 ICON \"${LUMA_ICON}\"\n")
+    set_source_files_properties("${LUMA_ICON_RC}" PROPERTIES OBJECT_DEPENDS "${LUMA_ICON}")
+    target_sources(Luma PRIVATE "${LUMA_ICON_RC}")
+endif()
+
 # Групи в IDE повторюють структуру папок
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/src" PREFIX "src" FILES
         ${LUMA_APP} ${LUMA_UI} ${LUMA_CHAT} ${LUMA_LLM}
@@ -116,8 +135,13 @@ target_link_libraries(Luma PRIVATE
         dwmapi
         imm32
         llama
+        mtmd
         whisper
         winmm
         winhttp
+        gdiplus
+        uiautomationcore
+        oleaut32
         ole32
+        windowsapp
 )

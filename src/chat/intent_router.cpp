@@ -218,7 +218,7 @@ namespace
             { { L"wikipedia", L"вікіпедія", L"википедия" }, false, "https://uk.wikipedia.org", false },
 
             // --- 18+ (працюють лише коли увімкнено 18+ режим у налаштуваннях) ---
-            { { L"pornhub", L"порнхаб", L"пронхаб" }, false, "https://www.pornhub.com", true },
+            { { L"pornhub", L"порнхаб", L"порнохаб", L"пронхаб", L"пххаб", L"пхаб" }, false, "https://www.pornhub.com", true },
             { { L"xvideos", L"ікс відеос" }, false, "https://www.xvideos.com", true },
             { { L"xhamster", L"хомстер" }, false, "https://xhamster.com", true },
 
@@ -289,6 +289,17 @@ namespace
     {
         const Tokens rest(t.begin() + (std::ptrdiff_t)from, t.end());
         if (rest.empty()) return false;
+
+        // The user used "відкрий порно" for Pornhub. Handle this exact,
+        // simple request without asking the model; do not swallow extra steps.
+        if (rest.size() == 1 && rest[0] == L"порно") {
+            if (!Prefs::Get().adultSites) return false;
+            ToolCall call;
+            call.name = "open_url";
+            call.args["url"] = "https://www.pornhub.com";
+            out = std::move(call);
+            return true;
+        }
 
         struct Match { size_t start, len; bool isApp; std::string value; bool adult; };
         std::vector<Match> matches;
@@ -438,6 +449,17 @@ bool Route(const std::string& utf8Text, ToolCall& out)
     for (const Tokens& verb : OpenVerbs())
         if (SeqMatchesAt(t, pos, verb))
             return RouteOpen(t, pos + verb.size(), out);
+
+    // Also recognize the exact two-word inverse order: "порно відкрий",
+    // "ютуб відкрий". Do not consume compound or multi-word requests here.
+    if (t.size() == pos + 2) {
+        for (const Tokens& verb : OpenVerbs()) {
+            if (verb.size() == 1 && SeqMatchesAt(t, pos + 1, verb)) {
+                Tokens target{t[pos]};
+                return RouteOpen(target, 0, out);
+            }
+        }
+    }
 
     for (const Tokens& verb : SearchVerbs())
         if (SeqMatchesAt(t, pos, verb))

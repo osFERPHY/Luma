@@ -1,26 +1,47 @@
-Set-Content -Path .gitignore -Value @"
-# Білд-папки та IDE
+# CLion / IDE
+.idea/
+.vs/
+.vscode/
+
+# CMake і збірка
 cmake-build-*/
 build/
-.idea/
+out/
+CMakeFiles/
+CMakeCache.txt
+compile_commands.json
 
-# Великі моделі (їх не можна пушити на GitHub)
-models/
-*.gguf
-*.bin
-*.onnx
-
-# Локальні сервери та бібліотеки
-tts_engine/
+# Скомпільовані файли Windows
 *.exe
 *.dll
+*.pdb
+*.obj
+*.lib
+*.exp
+*.ilk
 
-# Сторонні залежності (якщо вони не сабмодулі, їх треба ігнорувати)
-deps/whisper.cpp/
-deps/llama.cpp/
+# Моделі: великі файли не завантажуємо в Git
+/models/**/*.gguf
+/models/**/*.bin
+/models/*.gguf
+/models/*.bin
 
-# Локальні конфіги
+# Локальні налаштування та можливі секрети
+.env
+.env.*
+!.env.example
 .mcp.json
-"@models/*.gguf
-models/*.bin
+.claude/
+settings.ini
+voice.ini
+
+# Архіви та тимчасові файли
+/*.zip
+*.log
+*.tmp
 *.bak
+*.swp
+
+# Windows
+Thumbs.db
+Desktop.ini
