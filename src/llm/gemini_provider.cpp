@@ -1,4 +1,4 @@
-#include "gemini_provider.h"
+﻿#include "llm/gemini_provider.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN

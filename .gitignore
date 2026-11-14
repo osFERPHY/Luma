@@ -21,4 +21,6 @@ deps/llama.cpp/
 
 # Локальні конфіги
 .mcp.json
-"@
+"@models/*.gguf
+models/*.bin
+*.bak

@@ -1,11 +1,11 @@
-#include "imgui.h"
+﻿#include "imgui.h"
 #include "backends/imgui_impl_win32.h"
 #include "backends/imgui_impl_dx11.h"
 #include <d3d11.h>
 #include <tchar.h>
 #include <atomic>
 #include "ui/luma_ui.h"
-#include "core/app_state.h"
+#include "settings/app_state.h"
 
 // Для трею та Shell_NotifyIcon
 #include <shellapi.h>

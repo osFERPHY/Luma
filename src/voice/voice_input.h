@@ -1,6 +1,7 @@
 #pragma once
 #include <functional>
 #include <string>
+#include <vector>
 
 // Голосовий ввід: запис з мікрофона (waveIn) -> сегментація по тиші -> Whisper.
 //
@@ -20,6 +21,18 @@ public:
     bool IsListening() const;
     bool IsProcessing() const; // true, поки є фрази в черзі або йде розпізнавання
     int  GetMicVolume() const;
+
+    // Чутливість мікрофона: поріг гучності (RMS), вище якого починається запис фрази.
+    // Менше значення = чутливіший мікрофон. Діє одразу, навіть під час запису.
+    void SetSpeechThreshold(int rms);
+    int  GetSpeechThreshold() const;
+
+    // Вибір пристрою запису за назвою ("" = системний за замовчуванням).
+    // Якщо запис іде — перезапускається на новому пристрої.
+    // Назви waveIn обрізаються Windows до 31 символу.
+    void SetInputDevice(const std::string& name);
+    std::string GetInputDevice() const;
+    static std::vector<std::string> ListInputDevices();
 
     // true один раз, якщо мікрофон не вдалося відкрити / запис впав сам.
     bool ConsumeStartFailure();

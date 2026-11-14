@@ -1,4 +1,4 @@
-#include "voice_input.h"
+﻿#include "voice/voice_input.h"
 #include "whisper.h"
 
 #ifndef NOMINMAX
@@ -33,7 +33,6 @@ namespace
     constexpr int    kChunkSamples   = kSampleRate * kChunkMs / 1000;    // 1600
     constexpr int    kNumBuffers     = 8;                                // кільце буферів (0.8 с запасу)
     constexpr int    kPreRollChunks  = 3;                                // 0.3 с ПЕРЕД початком мови
-    constexpr double kSpeechRms      = 800.0;                            // поріг мови (фон ~377, голос ~17000)
     constexpr int    kEndSilenceMs   = 900;                              // тиша, що завершує фразу
     constexpr int    kMaxUtteranceMs = 15000;                            // жорстка межа довжини фрази
     constexpr int    kMinVoicedMs    = 200;                              // коротші «клацання» ігноруємо
@@ -51,12 +50,14 @@ namespace
     std::atomic<int>      g_micVolume{ 0 };
     std::atomic<bool>     g_startFailed{ false };
     std::atomic<unsigned> g_fileCounter{ 0 };
+    std::atomic<int>      g_speechRms{ 800 };   // поріг мови (фон ~377, голос ~17000); змінюється з UI
 
     // Колбеки + шлях до моделі
     std::mutex  g_cbMutex;
     std::function<void(const std::string&, const std::string&)> g_onTranscript;
     std::function<void(const std::string&)>                      g_debugCb;
     std::string g_modelPath;
+    std::string g_inputDevice;                  // назва мікрофона ("" = системний), під g_cbMutex
 
     // Керування capture-потоком
     std::mutex  g_ctrlMutex;
@@ -96,6 +97,37 @@ namespace
         std::wstring w((size_t)n, L'\0');
         MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &w[0], n);
         return w;
+    }
+
+    std::string WideToUtf8(const wchar_t* w)
+    {
+        if (!w || !*w) return {};
+        const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+        if (n <= 1) return {};
+        std::string s((size_t)n - 1, '\0');
+        WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], n, nullptr, nullptr);
+        return s;
+    }
+
+    // ---------- Пристрої запису ----------
+    std::string GetInputDeviceName()
+    {
+        std::lock_guard<std::mutex> lk(g_cbMutex);
+        return g_inputDevice;
+    }
+
+    // Індекс пристрою за назвою; -1, якщо такого немає.
+    int FindInputDeviceId(const std::string& name)
+    {
+        const UINT n = waveInGetNumDevs();
+        for (UINT i = 0; i < n; ++i)
+        {
+            WAVEINCAPSW caps = {};
+            if (waveInGetDevCapsW(i, &caps, sizeof(caps)) == MMSYSERR_NOERROR &&
+                WideToUtf8(caps.szPname) == name)
+                return (int)i;
+        }
+        return -1;
     }
 
     // ---------- WAV ----------
@@ -430,7 +462,7 @@ namespace
         for (size_t i = 0; i < n; ++i) sum += (double)x[i] * (double)x[i];
         const double rms = std::sqrt(sum / (double)n);
         g_micVolume = (int)rms;
-        const bool loud = rms > kSpeechRms;
+        const bool loud = rms > (double)g_speechRms.load();
 
         if (!s.active)
         {
@@ -484,8 +516,18 @@ namespace
         wfx.nBlockAlign     = wfx.nChannels * wfx.wBitsPerSample / 8;
         wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
 
+        // Вибраний користувачем мікрофон; якщо його вже немає — системний за замовчуванням.
+        UINT deviceId = WAVE_MAPPER;
+        const std::string wantedDevice = GetInputDeviceName();
+        if (!wantedDevice.empty())
+        {
+            const int id = FindInputDeviceId(wantedDevice);
+            if (id >= 0) deviceId = (UINT)id;
+            else Log("Mic '" + wantedDevice + "' not found, using system default.");
+        }
+
         HWAVEIN hIn = nullptr;
-        MMRESULT r = waveInOpen(&hIn, WAVE_MAPPER, &wfx, (DWORD_PTR)evt, 0, CALLBACK_EVENT);
+        MMRESULT r = waveInOpen(&hIn, deviceId, &wfx, (DWORD_PTR)evt, 0, CALLBACK_EVENT);
         if (r != MMSYSERR_NOERROR)
         {
             char text[256] = {};
@@ -565,6 +607,51 @@ VoiceInput::~VoiceInput()
 bool VoiceInput::IsListening() const  { return g_listening; }
 bool VoiceInput::IsProcessing() const { return g_processing > 0; }
 int  VoiceInput::GetMicVolume() const { return g_micVolume; }
+
+void VoiceInput::SetSpeechThreshold(int rms)
+{
+    g_speechRms = std::max(50, std::min(20000, rms));
+}
+
+int VoiceInput::GetSpeechThreshold() const
+{
+    return g_speechRms;
+}
+
+std::string VoiceInput::GetInputDevice() const
+{
+    return GetInputDeviceName();
+}
+
+void VoiceInput::SetInputDevice(const std::string& name)
+{
+    {
+        std::lock_guard<std::mutex> lk(g_cbMutex);
+        if (g_inputDevice == name) return;
+        g_inputDevice = name;
+    }
+    if (g_listening)   // перезапускаємо запис на новому пристрої
+    {
+        StopListening();
+        StartListening();
+    }
+}
+
+std::vector<std::string> VoiceInput::ListInputDevices()
+{
+    std::vector<std::string> out;
+    const UINT n = waveInGetNumDevs();
+    for (UINT i = 0; i < n; ++i)
+    {
+        WAVEINCAPSW caps = {};
+        if (waveInGetDevCapsW(i, &caps, sizeof(caps)) == MMSYSERR_NOERROR)
+        {
+            const std::string name = WideToUtf8(caps.szPname);
+            if (!name.empty()) out.push_back(name);
+        }
+    }
+    return out;
+}
 
 bool VoiceInput::ConsumeStartFailure()
 {

@@ -1,9 +1,9 @@
-#pragma once
+﻿#pragma once
 
 #include <functional>
 #include <string>
 #include <vector>
-#include "local_model.h" // Для struct Message
+#include "llm/local_model.h" // Для struct Message
 
 class GroqProvider
 {
