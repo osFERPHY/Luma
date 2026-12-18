@@ -9,6 +9,18 @@
 
 ---
 
+## Screenshots
+
+![Luma Preview](assets/lumascreen.png)
+![Luma Settings 1](assets/set1.png)
+![Luma Settings 2](assets/set2.png)
+![Luma Settings 3](assets/set3.png)
+![Luma Settings 4](assets/set4.png)
+![Luma Settings 5](assets/set5.png)
+![Luma Settings 6](assets/set6.png)
+
+---
+
 ## Features
 
 - **Local LLM Inference** — Run AI models locally on your machine using `llama.cpp` with no external API dependencies.
@@ -22,7 +34,7 @@
 
 ```text
 Luma/
-├── asses/             # Application assets (icons, fonts, media)
+├── assets/            # Application assets (icons, fonts, media)
 ├── deps/              # External dependencies (e.g., llama.cpp)
 ├── imgui/             # Dear ImGui submodule
 ├── src/               # Main application source code
@@ -31,21 +43,52 @@ Luma/
 ├── tools.h            # Shared tools header
 ├── .gitmodules        # Git submodules configuration
 └── .gitignore         # Ignored build artifacts
+```
 
-![Luma Preview](assets/lumascreen.png)
-![Luma Preview](assets/set1.png)
-![Luma Preview](assets/set2.png)
-![Luma Preview](assets/set3.png)
-![Luma Preview](assets/set4.png)
-![Luma Preview](assets/set5.png)
-![Luma Preview](assets/set6.png)
+---
 
+## Getting Started
 
+### Prerequisites
 
-git clone --recursive [https://github.com/osFERPHY/Luma.git](https://github.com/osFERPHY/Luma.git)
+- **Windows 10 / 11**
+- **CMake** (3.16+)
+- **C++20 compatible compiler** (MSVC / Visual Studio or MinGW)
+- **Git**
+
+### Clone & Build
+
+```bash
+git clone --recursive https://github.com/osFERPHY/Luma.git
 cd Luma
+```
 
+If you already cloned the repository without submodules:
+
+```bash
 git submodule update --init --recursive
+```
 
+Build with CMake:
 
+```bash
+mkdir build
+cd build
+cmake ..
+cmake --build . --config Release
+```
 
+---
+
+## Tech Stack
+
+- **Language:** C++ (C++20)
+- **UI:** Dear ImGui
+- **LLM Backend:** llama.cpp
+- **Build System:** CMake
+
+---
+
+## Author
+
+**osFERPHY (Ferphy)**
