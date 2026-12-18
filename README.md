@@ -9,16 +9,17 @@
 
 ---
 
+
+
 ## Screenshots
 
-![Luma Preview](assets/lumascreen.png)
-![Luma Settings 1](assets/set1.png)
-![Luma Settings 2](assets/set2.png)
-![Luma Settings 3](assets/set3.png)
-![Luma Settings 4](assets/set4.png)
-![Luma Settings 5](assets/set5.png)
-![Luma Settings 6](assets/set6.png)
-
+![Luma Preview](asses/lumascreen.png)
+![Luma Settings 1](asses/set1.png)
+![Luma Settings 2](asses/set2.png)
+![Luma Settings 3](asses/set3.png)
+![Luma Settings 4](asses/set4.png)
+![Luma Settings 5](asses/set5.png)
+![Luma Settings 6](asses/set6.png)
 ---
 
 ## Features
